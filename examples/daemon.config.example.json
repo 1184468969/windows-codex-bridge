@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "daemon": {
+    "listen": "127.0.0.1:6767",
+    "mcp": {
+      "enabled": true
+    },
+    "tools": {
+      "enabled": true,
+      "groups": {
+        "orchestration": true,
+        "schedules": false,
+        "changeRequests": false,
+        "browser": false
+      }
+    },
+    "usage": {
+      "enabled": false
+    },
+    "enableTerminalAgentHooks": false,
+    "terminalProfiles": [],
+    "cors": {
+      "allowedOrigins": []
+    },
+    "relay": {
+      "enabled": false
+    },
+    "auth": {
+      "password": "<GENERATE_A_LOCAL_PASEO_PASSWORD_HASH>"
+    }
+  },
+  "pluginsEnabled": false,
+  "agents": {
+    "providers": {
+      "codex": {
+        "command": [
+          "C:\\Path\\To\\codex.exe",
+          "-c",
+          "approvals_reviewer=\"user\"",
+          "-c",
+          "sandbox_workspace_write.network_access=false",
+          "-c",
+          "web_search=\"disabled\""
+        ],
+        "options": {
+          "sandbox_workspace_write": {
+            "network_access": false
+          },
+          "web_search": "disabled"
+        },
+        "paseoTools": {
+          "enabled": false
+        },
+        "enabled": true
+      },
+      "claude": {
+        "enabled": false
+      },
+      "opencode": {
+        "enabled": false
+      },
+      "copilot": {
+        "enabled": false
+      },
+      "pi": {
+        "enabled": false
+      },
+      "omp": {
+        "enabled": false
+      },
+      "antigravity": {
+        "enabled": false
+      },
+      "muse": {
+        "enabled": false
+      }
+    },
+    "resumeOnStartup": false,
+    "metadataGeneration": {
+      "providers": []
+    }
+  },
+  "features": {
+    "webUi": {
+      "enabled": false
+    }
+  }
+}

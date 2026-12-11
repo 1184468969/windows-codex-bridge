@@ -1,0 +1,1 @@
+This isolated lab is only for local Codex task verification. Work exclusively in this directory. Do not access any other directories, secrets, remote systems, network, browsers, external MCP tools, background agents, git branches or worktrees. Only use the built-in sandboxed shell or apply_patch for a requested lab operation. Never retry after a rejection. Never change policy.

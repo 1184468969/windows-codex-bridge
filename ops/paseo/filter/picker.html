@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>选择本机 Codex 会话</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1c2025);--fg:light-dark(#20262b,#eef1f5);--sub:light-dark(#5c666e,#b0bac4);--line:light-dark(#dfe4e7,#3b424a);--wash:light-dark(#f4f6f8,#292f36);--ink:light-dark(#006550,#86e7c8);--pick:light-dark(#def5ee,#143e35);--warn:light-dark(#9e3913,#ffb593)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;color:var(--fg);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+main{background:var(--bg);border:1px solid var(--line);border-radius:17px;overflow:hidden}
+header,footer,.bar,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:14px 16px}
+header,.settings{border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0;font-weight:600;display:flex;align-items:center;gap:9px}
+h1 svg{width:30px;height:30px}
+.tag{color:var(--sub);background:var(--wash);padding:3px 9px;border-radius:8px;font-size:12px}
+.content{padding:14px 16px 0}
+.bar{margin:13px 0 6px;justify-content:space-between}
+.label,small{color:var(--sub);display:block;font-size:12px}
+label>.label,.settings .label{margin-bottom:6px}
+button,select{font:inherit;color:inherit;cursor:pointer;min-height:40px;border-radius:9px;border:0;padding:8px 10px;background:var(--wash)}
+select,input[type=search],#project{background:var(--bg);border:1px solid var(--line);width:100%;min-width:0;text-overflow:ellipsis}
+input[type=search]{font:inherit;color:inherit;padding:8px 10px;border-radius:9px;min-height:40px}
+#project{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}
+#projectName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#projectPanel{grid-column:1/-1}
+#projectResults{max-height:190px;overflow:auto;overscroll-behavior:contain;padding:3px}
+#projectResults button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;background:transparent}
+#projectResults button[aria-pressed=true]{background:var(--pick)}
+#projectResults button span{overflow-wrap:anywhere}
+#projectResults small{flex:none}
+button:hover:not(:disabled){background:var(--wash);box-shadow:inset 0 0 0 1px var(--line)}
+button[aria-pressed=true],button[aria-pressed=true]:hover:not(:disabled){background:var(--pick);color:var(--ink);font-weight:500}
+button:disabled,select:disabled{cursor:default;opacity:.58}
+:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+#threads{max-height:214px;overflow:auto;overscroll-behavior:contain;padding:3px}
+#threads button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:transparent}
+#threads button[aria-pressed=true]{background:var(--pick)}
+#threads button[aria-pressed=true] span::before{content:"✓ ";font-weight:600}
+#threads button span{flex:1;overflow-wrap:anywhere}
+#threads time{flex:none;font-size:12px;color:var(--sub)}
+#empty{padding:9px 3px}
+#more,#retry,#clear{background:transparent;color:var(--ink)}
+#more{width:100%;font-size:13px}
+.settings{display:grid;grid-template-columns:minmax(162px,1fr) minmax(0,2fr);gap:14px;padding:14px 16px}
+.settings>*{min-width:0}
+#efforts{display:flex;gap:4px;flex-wrap:wrap}
+#efforts button{font-size:13px;white-space:nowrap;padding:7px;flex:1}
+#note{margin-top:5px}
+#permissionNote{margin-top:4px}
+#permissionNote.risk,#risk{color:var(--warn)}
+#risk{margin:0 16px 14px;border:1px solid currentColor;border-radius:10px;padding:12px;overflow-wrap:anywhere}
+#risk p{margin:0 0 10px}
+#approve{background:var(--warn);color:var(--bg)}
+.detail{flex:1;min-width:150px;overflow-wrap:anywhere}
+#save,#save:hover:not(:disabled){background:var(--fg);color:var(--bg);border-radius:21px;padding:9px 17px}
+#status{overflow-wrap:anywhere}
+#status.error{color:var(--warn)}
+#saved{padding:10px 16px;color:var(--ink);background:var(--pick);overflow-wrap:anywhere;font-size:13px}
+#clear{padding-inline:6px}
+@media(max-width:550px){.settings{grid-template-columns:1fr}.settings,#efforts{gap:6px}#efforts button{flex-basis:29%}button,select,input[type=search]{min-height:44px}select,input[type=search]{font-size:16px}.detail{flex-basis:100%}#save{flex:1}.row{width:100%}}
+</style>
+</head>
+<body>
+<main>
+ <header><h1><!--terminal-icon-->选择 Codex 会话</h1><span class="tag">本机 · 仅保存选择</span></header>
+ <div id="saved" hidden></div>
+ <div class="content">
+  <div class="settings" style="padding:0 0 12px">
+   <label><span class="label">分区</span><select id="section" disabled><option value="">全部分区</option></select></label>
+   <div><span class="label" id="projectLabel">项目</span><button type="button" id="project" aria-labelledby="projectLabel projectName" aria-expanded="false" aria-controls="projectPanel" disabled><span id="projectName">正在连接本机…</span><span aria-hidden="true">▾</span></button></div>
+   <div id="projectPanel" hidden>
+    <input type="search" id="projectSearch" aria-label="搜索所有分区的项目" placeholder="搜索所有分区的项目…" autocomplete="off" aria-controls="projectResults">
+    <div id="projectResults" role="group" aria-label="匹配的项目"></div>
+    <small id="projectEmpty" role="status" hidden>没有匹配的项目。</small>
+   </div>
+  </div>
+  <div id="modes" class="row" style="margin-top:12px"><button id="existing" type="button" aria-pressed="true">继续已有会话</button><button id="fresh" type="button" disabled>＋ 新会话</button></div>
+  <div id="history">
+  <div class="bar"><span class="label" id="threadLabel">最近更新的会话</span><button type="button" id="retry" hidden>重试</button></div>
+  <input type="search" id="threadSearch" aria-label="按标题搜索会话" placeholder="按标题搜索会话…" aria-controls="threads" autocomplete="off" hidden>
+  <div id="threads" role="group" aria-labelledby="threadLabel"></div>
+  <small id="empty">选择项目后显示会话。</small>
+  <small id="filteredSelection" hidden></small>
+  <button type="button" id="more" hidden>查看更多会话</button>
+  </div>
+  <small id="freshHint" hidden>下一次派发任务时创建新会话，不带入旧聊天记录。</small>
+ </div>
+ <div class="settings">
+  <label><span class="label">执行模型</span><select id="model" disabled><option value="">请选择会话</option></select></label>
+  <div><span class="label" id="effortLabel">推理强度</span><div id="efforts" role="group" aria-labelledby="effortLabel"></div><small id="note">选择会话后显示可用档位。</small></div>
+  <label><span class="label">执行权限</span><select id="permission" disabled aria-describedby="permissionNote"><option value="">请选择权限</option></select></label>
+  <small id="permissionNote">请按任务需要选择权限。</small>
+ </div>
+ <footer>
+  <div class="detail"><div id="status" role="status" aria-live="polite">正在获取项目…</div><small>不会启动任务或修改原会话。</small></div>
+  <div class="row"><button id="clear" type="button" hidden>清除选择</button><button id="save" type="button" disabled>确认选择</button></div>
+ </footer>
+ <div id="risk" hidden role="alert">
+  <p id="riskText"></p>
+  <div class="row"><button id="cancel" type="button">返回修改</button><button id="approve" type="button">确认使用 Full Access</button></div>
+ </div>
+</main>
+<script>
+(()=>{
+'use strict';
+const el=id=>document.getElementById(id);
+const project=el('project'), model=el('model'), list=el('threads'), levels=el('efforts'), save=el('save'), clear=el('clear');
+const permission=el('permission'),risk=el('risk');
+const permissions=new Map([['read-only','只读 · Read Only'],['default','默认权限 · Default Permissions'],['full-access','完全访问 · Full Access']]);
+const names=new Map(Object.entries({low:'低',medium:'中',high:'高',xhigh:'超高',max:'最高',ultra:'自动委派'}));
+const pending=new Map();
+let sequence=0, connected=false, initialized=false, requestVersion=0, measuring=0;
+let catalog=[], selection=null, revision='', session=false, thread=null, effort='', rows=[], cursor=null, loading=false, saving=false;
+function status(text,error=false){
+ el('status').textContent=text;
+ el('status').classList.toggle('error',error);
+}
+function post(payload){
+ if(parent!==window)parent.postMessage({jsonrpc:'2.0',...payload},'*');
+}
+function rpc(method,params,timeout=45000){
+ return new Promise((resolve,reject)=>{
+  const id=++sequence;
+  const timer=setTimeout(()=>{pending.delete(id);reject(new Error('请求超时，请重新打开选择器确认结果。'))},timeout);
+  pending.set(id,{resolve,reject,timer});
+  post({id,method,params});
+ });
+}
+function theme(ctx){
+ if(['light','dark'].includes(ctx?.theme))document.documentElement.style.colorScheme=ctx.theme;
+}
+function resize(){
+ const h=Math.ceil(document.querySelector('main').getBoundingClientRect().height);
+ if(measuring===h)return;
+ measuring=h;
+ if(connected)post({method:'ui/notifications/size-changed',params:{height:h}});
+ else window.openai?.notifyIntrinsicHeight?.(h);
+}
+function readResult(result){
+ const variants=[result,result?.call_tool_result,result?.mcp_tool_result,result?.result,result?.toolResponseMetadata,result?.toolResponseMetadata?.call_tool_result,result?.toolResponseMetadata?.mcp_tool_result];
+ for(const r of variants){
+  if(r?.isError)throw new Error(r.content?.find(x=>x.type==='text')?.text||'请求未完成，请重新打开选择器。');
+ }
+ for(const r of variants){
+  const data=r?._meta?.picker??r?.picker??r?.structuredContent?.picker;
+  if(data)return data;
+ }
+ return null;
+}
+async function call(name,args){
+ let result;
+ if(connected)result=await rpc('tools/call',{name,arguments:args});
+ else if(typeof window.openai?.callTool==='function')result=await window.openai.callTool(name,args);
+ else throw new Error('此聊天暂不支持面板操作，请刷新插件后重试。');
+ const data=readResult(result);
+ if(!data)throw new Error('没有收到完整结果，请重新打开选择器核对。');
+ return data;
+}
+function action(label,id,handler){
+ const b=document.createElement('button');
+ b.type='button';b.textContent=label;b.dataset.id=id;b.onclick=handler;
+ return b;
+}
+const modelInfo=()=>catalog.find(m=>m.id===model.value);
+const options=()=>modelInfo()?.reasoningEfforts||[];
+const allowed=()=>session&&typeof revision==='string'&&!!revision;
+let projects=[],projectId='',fresh=false;
+const section=el('section'),current=()=>projects.find(p=>p.id===projectId);
+const projectPanel=el('projectPanel'),projectSearch=el('projectSearch'),projectResults=el('projectResults'),threadSearch=el('threadSearch');
+const normalized=value=>String(value||'').normalize('NFKC').toLocaleLowerCase().trim();
+function matchesQuery(value,query){
+ const text=normalized(value);
+ return query.split(/\s+/).every(word=>text.includes(word));
+}
+function updateProjectName(){el('projectName').textContent=current()?.name||'选择或搜索项目…'}
+function closeProjects(){
+ projectPanel.hidden=true;project.setAttribute('aria-expanded','false');
+}
+function showProjects(){
+ const query=normalized(projectSearch.value);
+ const matches=projects.filter(p=>query?matchesQuery(p.name+' '+(p.section||''),query):!section.value||p.section===section.value);
+ projectResults.replaceChildren(...matches.map(p=>{
+  const b=action('',p.id,()=>{
+   closeProjects();project.focus();
+   if(projectId===p.id)return;
+   projectId=p.id;
+   if(section.value&&section.value!==p.section)section.value=p.section||'';
+   updateProjectName();threadSearch.value='';mode(fresh);
+  });
+  b.setAttribute('aria-pressed',String(p.id===projectId));
+  const name=document.createElement('span');name.textContent=p.name;b.append(name);
+  if(p.section){const group=document.createElement('small');group.textContent=p.section;b.append(group)}
+  return b;
+ }));
+ projectResults.scrollTop=0;el('projectEmpty').hidden=matches.length>0;
+}
+project.onclick=()=>{
+ if(!projectPanel.hidden){closeProjects();return}
+ projectSearch.value='';showProjects();projectPanel.hidden=false;
+ project.setAttribute('aria-expanded','true');projectSearch.focus();
+};
+projectSearch.oninput=showProjects;
+projectPanel.onkeydown=event=>{
+ if(event.isComposing||event.keyCode===229)return;
+ if(event.key==='Escape'){event.preventDefault();closeProjects();project.focus();return}
+ if(event.key==='Enter'&&event.target===projectSearch){
+  event.preventDefault();
+  if(projectResults.childElementCount===1)projectResults.firstElementChild.click();
+  else projectResults.firstElementChild?.focus();
+  return;
+ }
+ if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+ event.preventDefault();
+ const b=event.target;
+ if(event.key==='ArrowDown')(b===projectSearch?projectResults.firstElementChild:b.nextElementSibling)?.focus();
+ else if(b!==projectSearch)(b.previousElementSibling||projectSearch).focus();
+};
+projectPanel.addEventListener('focusout',event=>{
+ if(event.relatedTarget&&event.relatedTarget!==project&&!projectPanel.contains(event.relatedTarget))closeProjects();
+});
+document.addEventListener('click',event=>{
+ if(!projectPanel.hidden&&!project.contains(event.target)&&!projectPanel.contains(event.target))closeProjects();
+});
+function mode(on,restore=false){
+ fresh=on;
+ el('history').hidden=on;el('freshHint').hidden=!on;
+ el('existing').setAttribute('aria-pressed',String(!on));
+ el('fresh').setAttribute('aria-pressed',String(on));
+ if(!on)return load();
+ requestVersion++;loading=false;rows=[];cursor=null;
+ const id=current()?.newThreadId;
+ pick(id?{id,title:'新会话'}:null,restore?selection:null);
+}
+function controls(){
+ section.disabled=!initialized||saving;
+ el('fresh').disabled=saving||!projects.some(p=>p.newThreadId);
+ el('existing').disabled=saving;
+ project.disabled=!initialized||saving||!projects.length;
+ threadSearch.hidden=!projectId;threadSearch.disabled=saving;
+ model.disabled=!thread||saving||loading;
+ permission.disabled=!thread||saving||loading;
+ clear.hidden=!selection;
+ clear.disabled=!allowed()||saving||loading;
+ save.disabled=!allowed()||saving||loading||!thread||!options().includes(effort)||!current()?.permissionModes?.includes(permission.value);
+ el('approve').disabled=save.disabled||risk.hidden||permission.value!=='full-access';
+ el('cancel').disabled=saving;
+ el('more').disabled=loading||saving;
+ el('retry').disabled=loading||saving;
+ for(const b of list.children){
+  b.disabled=saving||loading;
+  b.setAttribute('aria-pressed',String(b.dataset.id===thread?.id));
+ }
+ const selectedOutsideFilter=!fresh&&!!thread&&!!normalized(threadSearch.value)&&!matchesQuery(thread.title||'未命名会话',normalized(threadSearch.value));
+ el('filteredSelection').hidden=!selectedOutsideFilter;
+ el('filteredSelection').textContent=selectedOutsideFilter?'已选会话：'+(thread.title||'未命名会话'):'';
+ for(const b of levels.children){
+  b.disabled=saving||loading;
+  b.setAttribute('aria-pressed',String(b.dataset.id===effort));
+ }
+}
+function summary(){
+ const banner=el('saved');
+ banner.hidden=!selection;
+ if(selection){
+  banner.textContent=['已保存',selection.section,selection.projectName,selection.title,selection.model,names.get(selection.reasoningEffort)||selection.reasoningEffort,permissions.get(selection.permissionMode)||'请重新选择权限'].filter(Boolean).join(' · ');
+ }
+}
+function explain(){
+ risk.hidden=true;
+ const full=permission.value==='full-access';
+ const hint=el('permissionNote');
+ hint.classList.toggle('risk',full);
+ hint.textContent=full?'可在项目外读写文件、执行命令和访问网络，执行前不会逐项询问。':
+  permission.value==='read-only'?'只读检查，不允许写入文件。':
+  permission.value==='default'?'按默认沙箱和审批规则执行。':
+  current()?.permissionModes&&!current().permissionModes.includes('read-only')?'实验区不支持只读。如需只读检查，请选本机项目。':'请按任务需要选择权限。';
+ if(!allowed())status('当前 Chat 缺少会话标识，仅可浏览。');
+ else if(!thread)status('请选择项目和会话。');
+ else if(!modelInfo())status('请选择可用的执行模型。');
+ else if(!options().includes(effort))status('请选择该模型支持的推理强度。');
+ else if(!permission.value)status('请明确选择执行权限。');
+ else status('仅为当前 Chat 保存。');
+ controls();
+}
+function renderLevels(){
+ if(!options().includes(effort))effort='';
+ levels.replaceChildren(...options().map(k=>{
+  const b=action(names.get(k)||k,k,()=>{effort=k;note();explain()});
+  b.setAttribute('aria-label',(names.get(k)||k)+' '+k);return b;
+ }));
+ note();explain();
+}
+function note(){
+ el('note').textContent=!thread?'选择会话后显示可用档位。':!modelInfo()?'暂未选择模型。':!effort?'请选择档位，系统不会自动降级。':effort==='ultra'?'ultra · 最高强度，可自动委派子任务':effort+(model.value===thread.model&&effort===thread.reasoningEffort?' · 沿用原会话设置':' · 选定设置');
+}
+function pick(t,defaults=t){
+ thread=t;
+ const modes=(current()?.permissionModes||[]).filter(p=>permissions.has(p));
+ permission.replaceChildren(new Option('请选择权限',''),...modes.map(p=>new Option(permissions.get(p),p)));
+ permission.value=t&&defaults===selection&&modes.includes(selection?.permissionMode)?selection.permissionMode:'';
+ model.options[0].textContent=t?'请选择模型':'请选择会话';
+ model.value=catalog.some(m=>m.id===defaults?.model)?defaults.model:'';
+ effort=defaults?.reasoningEffort||'';
+ renderLevels();
+}
+function showThreads(){
+ const query=normalized(threadSearch.value);
+ const matches=rows.filter(t=>matchesQuery(t.title||'未命名会话',query));
+ list.replaceChildren(...matches.map(t=>{
+  const b=action('',t.id,()=>pick(t));
+  const title=document.createElement('span');title.textContent=t.title||'未命名会话';b.append(title);
+  const date=new Date(Number(t.updatedAt)*1000);
+  if(t.updatedAt&&Number.isFinite(date.getTime())){
+   const time=document.createElement('time');time.dateTime=date.toISOString();
+   time.textContent=date.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'});
+   time.title=date.toLocaleString('zh-CN');b.append(time);
+  }
+  return b;
+ }));
+ el('empty').hidden=matches.length>0;
+ el('empty').textContent=!projectId?'选择项目后显示会话。':query&&cursor?'已加载的会话中没有匹配项。':query?'没有匹配的会话。':'未找到会话。';
+ el('more').hidden=!cursor;
+ el('more').textContent=query?'继续搜索更多会话':'查看更多会话';
+ controls();
+}
+async function load(more=false){
+ if(saving)return;
+ const id=projectId, ticket=++requestVersion;
+ if(!more){rows=[];cursor=null;pick(null);showThreads();list.scrollTop=0}
+ el('retry').hidden=true;
+ loading=!!id;controls();
+ if(!id){explain();return}
+ status('读取本机会话…');
+ if(!more)el('empty').textContent='正在读取…';
+ try{
+  const d=await call('picker_threads',{projectId:id,...(more&&cursor?{cursor}:{})});
+  if(requestVersion!==ticket)return;
+  if(!Array.isArray(d.threads))throw new Error('无法读取会话列表。');
+  const before=list.children.length;
+  rows=[...new Map([...rows,...d.threads].map(t=>[t.id,t])).values()];
+  cursor=d.nextCursor||null;
+  const prior=selection?.projectId===id&&selection.mode!=='new'?selection:null;
+  if(prior&&!more&&!rows.some(t=>t.id===prior.threadId))rows.unshift({...prior,id:prior.threadId});
+  showThreads();
+  if(!more&&prior)pick(rows.find(t=>t.id===prior.threadId),prior);
+  if(more&&list.children[before])list.scrollTop=list.children[before].offsetTop-list.children[0].offsetTop;
+  explain();
+ }catch(err){
+  if(ticket===requestVersion){status(err.message,true);el('retry').hidden=false;el('empty').textContent='未能读取会话。'}
+ }finally{if(ticket===requestVersion){loading=false;controls()}}
+}
+async function persist(remove,approved=false){
+ if(saving||loading||(remove?clear.disabled:save.disabled))return;
+ const full=!remove&&permission.value==='full-access';
+ if(full&&!approved){
+  el('riskText').textContent='确认给「'+current().name+' · '+thread.title+'」完全访问权限？后续任务可在当前用户权限内修改项目外的文件并访问网络，直至更改或清除本选择。';
+  risk.hidden=false;controls();status('请再次确认完全访问权限。',true);el('cancel').focus();
+  return;
+ }
+ if(approved&&(!full||risk.hidden))return;
+ risk.hidden=true;
+ saving=true;controls();status(remove?'正在清除…':'正在保存…');
+ try{
+  const args=remove?{clear:true,revision}:{projectId,threadId:thread.id,model:model.value,reasoningEffort:effort,permissionMode:permission.value,...(full?{confirmFullAccess:true}:{}),revision};
+  const d=await call('picker_select',args);
+  if(!d.sessionAvailable||!d.revision||(remove?d.selection!==null:!d.selection||['projectId','threadId','model','reasoningEffort','permissionMode'].some(k=>d.selection[k]!==args[k])))throw new Error('未确认保存状态，请重新打开选择器。');
+  revision=d.revision;selection=d.selection;summary();
+  if(remove){projectId='';updateProjectName();threadSearch.value='';saving=false;mode(false)}
+  status(remove?'已清除当前 Chat 的选择。':'选择已保存，仅对当前 Chat 生效。');
+ }catch(err){status(err.message,true)}
+ finally{saving=false;controls()}
+}
+function start(d){
+ if(initialized||!Array.isArray(d?.projects)||!Array.isArray(d.models))return;
+ initialized=true;catalog=d.models;
+ selection=d.selection||null;revision=d.revision;session=d.sessionAvailable===true;
+ projects=d.projects;
+ section.replaceChildren(new Option('全部分区',''),...[...new Set(projects.map(p=>p.section).filter(Boolean))].map(s=>new Option(s,s)));
+ const prior=projects.find(p=>p.id===selection?.projectId);
+ section.value=prior?.section||'';
+ projectId=prior?.id||'';updateProjectName();
+ model.replaceChildren(new Option('请选择会话',''),...catalog.map(m=>new Option(m.label||m.id,m.id)));
+ summary();explain();
+ if(prior)mode(selection.mode==='new',true);
+}
+function applyResult(r){
+ if(initialized)return;
+ try{start(readResult(r))}catch(e){status(e.message,true)}
+}
+section.onchange=()=>{
+ closeProjects();
+ if(current()&&(!section.value||current().section===section.value))return;
+ projectId='';updateProjectName();threadSearch.value='';mode(fresh);
+};
+threadSearch.oninput=()=>{showThreads();list.scrollTop=0};
+el('existing').onclick=()=>{if(fresh)mode(false)};
+el('fresh').onclick=()=>{if(!fresh)mode(true)};
+el('more').onclick=()=>load(true);
+el('retry').onclick=()=>load(!!cursor);
+model.onchange=renderLevels;
+permission.onchange=explain;
+save.onclick=()=>persist(false);
+el('approve').onclick=()=>persist(false,true);
+el('cancel').onclick=()=>{explain();permission.focus()};
+clear.onclick=()=>persist(true);
+window.addEventListener('message',event=>{
+ const msg=event.data;
+ if(event.source!==parent||parent===window||msg?.jsonrpc!=='2.0')return;
+ if(msg.method==='ui/notifications/tool-result')applyResult(msg.params);
+ if(msg.method==='ui/notifications/host-context-changed')theme(msg.params);
+ if(msg.method==='ui/resource-teardown'&&msg.id!=null)post({id:msg.id,result:{}});
+ if(!msg.method&&pending.has(msg.id)){
+  const op=pending.get(msg.id);pending.delete(msg.id);clearTimeout(op.timer);
+  if(msg.error)op.reject(new Error(msg.error.message||'宿主未完成请求。'));else op.resolve(msg.result);
+ }
+});
+function fallback(globals){
+ theme(globals);
+ applyResult(globals?.toolResponseMetadata);applyResult(globals?.toolOutput);
+}
+window.addEventListener('openai:set_globals',event=>fallback(event.detail?.globals));
+new ResizeObserver(resize).observe(document.querySelector('main'));
+if(parent!==window){
+ rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'windows-picker',version:'2.0.0'},appCapabilities:{}},8000).then(r=>{
+  connected=true;theme(r?.hostContext);
+  post({method:'ui/notifications/initialized',params:{}});
+  measuring=0;resize();
+ }).catch(()=>fallback(window.openai));
+}
+fallback(window.openai);
+setTimeout(()=>{if(!initialized)status('未收到项目列表，请刷新插件并重新打开选择器。',true)},15000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;font:14px/1.6 system-ui,sans-serif}body{margin:0;padding:15px}header{display:flex;align-items:center;gap:9px}b{flex:1}#dot{width:9px;height:9px;border-radius:50%;background:#ba860a}small{opacity:.74}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;margin:8px 0}button{font:inherit;color:inherit;background:none;border:1px solid #8888;border-radius:10px;padding:5px 12px;cursor:pointer}button[hidden]{display:none}
+#stages{padding:0;margin:4px 0;font-size:.9em;list-style:none;font-variant-numeric:tabular-nums}
+#stages li{display:inline-block;margin-right:1em}#stages time{margin-left:.35em;opacity:.78}
+</style>
+<header><span id="dot"></span><b>Windows 运维</b><span id="state" aria-live="polite">正在读取任务</span></header>
+<small id="settings"></small>
+<ol id="stages" aria-label="各阶段确认时间，北京时间" hidden></ol>
+<pre id="answer" aria-live="polite"></pre><small id="hint"></small>
+<div><button hidden id="retry">重新读取</button> <button hidden id="share">请 Chat 总结结果</button></div>
+<script>
+const el=id=>document.getElementById(id);
+let seq=0,ready=false,id,offset=0,requesting=false,timer,finished=false,restored=false;
+const actions=new Map();
+function send(payload){parent.postMessage({jsonrpc:'2.0',...payload},'*')}
+function rpc(method,params){
+ return new Promise((resolve,reject)=>{
+  const n=++seq,t=setTimeout(()=>{actions.delete(n);reject(new Error('timeout'))},30000);
+  actions.set(n,m=>{clearTimeout(t);m.error?reject(new Error('rpc')):resolve(m.result)});
+  send({id:n,method,params});
+ });
+}
+const labels={starting:'正在派发',confirming:'正在核对投递回执',unconfirmed:'投递状态待确认',queued:'已排队',running:'执行中',permission_required:'等待审批',cancelling:'正在中断',cancelled:'已取消',failed:'未能确认完成',completed:'已完成'};
+const effortLabels={none:'无（none）',minimal:'最低（minimal）',low:'低（low）',medium:'中（medium）',high:'高（high）',xhigh:'超高（xhigh）',max:'最高（max）',ultra:'自动委派（ultra）'};
+const permissionLabels={'read-only':'只读',default:'默认权限','full-access':'完全访问（Full Access）'};
+const stageLabels={queued:'已排队',running:'开始执行',completed:'已完成'};
+const beijingTime=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+function showStages(stages){
+ const list=el('stages');
+ list.replaceChildren();
+ for(const stage of stages){
+   if(!Object.hasOwn(stageLabels,stage?.status)||typeof stage.at!=='string')continue;
+   const when=new Date(stage.at);
+   if(!Number.isFinite(when.getTime()))continue;
+   const li=document.createElement('li'),time=document.createElement('time');
+   li.textContent=stageLabels[stage.status];time.dateTime=when.toISOString();
+   time.textContent=beijingTime.format(when);li.append(time);list.append(li);
+ }
+ if(list.childElementCount){
+   const zone=document.createElement('small');
+   zone.textContent='（确认时间，北京时间）';list.lastElementChild.append(zone);
+ }
+ list.hidden=!list.childElementCount;
+}
+function showSettings(r,queue){
+ const parts=[r.model&&'模型 '+r.model,r.reasoningEffort&&'推理强度 '+(effortLabels[r.reasoningEffort]||r.reasoningEffort),
+   r.permissionMode&&'权限 '+(permissionLabels[r.permissionMode]||r.permissionMode)].filter(Boolean);
+ if(queue)parts.unshift(r.proof?.verified?'沿用原会话设置':r.stages?.some(s=>s.status==='queued')?'入队时的原会话设置':'拟沿用原会话设置');
+ if(r.proof?.verified)parts.push('执行设置已核验');
+ el('settings').textContent=parts.join(' · ');
+}
+let lastHeight=0;
+function resize(){
+ if(!document.body)return;
+ const height=Math.ceil(document.body.getBoundingClientRect().height);
+ if(height===lastHeight)return;
+ lastHeight=height;
+ if(ready)send({method:'ui/notifications/size-changed',params:{height}});
+ else window.openai?.notifyIntrinsicHeight?.(height);
+}
+function receipt(raw){
+ const pending=[raw],seen=new Set();
+ for(let i=0;i<pending.length&&i<18;i++){
+   const r=pending[i];
+   if(!r||typeof r!=='object'||seen.has(r))continue;
+   seen.add(r);
+   if(r.isError)return null;
+   if(typeof r.jobId==='string'&&Object.hasOwn(labels,r.status))return r;
+   for(const k of ['structuredContent','call_tool_result','mcp_tool_result','result','toolOutput','toolResponseMetadata']){
+     if(r[k]&&typeof r[k]==='object')pending.push(r[k]);
+   }
+   if(!r.structuredContent&&Array.isArray(r.content)){
+     const text=r.content.find(c=>c?.type==='text')?.text;
+     if(typeof text==='string'&&text.length<131072&&text.trimStart().startsWith('{')){
+       try{pending.push(JSON.parse(text))}catch{}
+     }
+   }
+ }
+ return null;
+}
+function schedule(ms){clearTimeout(timer);if(id&&!finished&&!document.hidden)timer=setTimeout(refresh,ms)}
+function bind(jobId){
+ id=jobId;
+ try{Promise.resolve(window.openai?.setWidgetState?.({jobId})).catch(()=>{})}catch{}
+}
+function render(r){
+ if(!r?.jobId||id&&id!==r.jobId||finished)return;
+ if(!id)bind(r.jobId);
+ const queue=r.delivery==='desktopQueue';
+ el('state').textContent=labels[r.status]||'读取中';
+ showSettings(r,queue);
+ if(queue&&Array.isArray(r.stages))showStages(r.stages);
+ const pendingHint={permission_required:'有待处理的权限请求，请在 Chat 中确认。',queued:'等待桌面原会话开始执行，卡片会自动更新。',
+   confirming:'正在核对这次提交，请稍候。',unconfirmed:'本次提交尚待核实，请用原任务编号继续查询。'};
+ const notice=r.cancellation?.message||r.progress||pendingHint[r.status];
+ el('hint').textContent=notice||'卡片打开时会自动更新。关闭后可在原聊天中继续读取。';
+ if(r.error)el('answer').textContent=r.error;
+ if(typeof r.result==='string'){
+   if(!Number.isSafeInteger(r.offset)||r.offset>offset){schedule(100);return}
+   const unread=r.result.slice(offset-r.offset);
+   el('answer').textContent+=unread;offset+=unread.length;
+ }
+ if(r.nextOffset!=null||Number.isSafeInteger(r.totalChars)&&offset<r.totalChars){schedule(20);return}
+ if(r.status==='unconfirmed'&&r.recheck?.tool==='wait_for_task'&&r.recheck.jobId===id){
+   el('hint').textContent='正在自动复查原任务的投递回执。';schedule(30000);return;
+ }
+ if(r.terminal){
+   finished=true;clearTimeout(timer);el('hint').textContent=r.status==='unconfirmed'?(notice||''):'';el('retry').hidden=true;
+   el('dot').style.background=r.status==='completed'?'#11946a':'#ce6048';
+   el('share').hidden=r.status!=='completed';return;
+ }
+ schedule(r.status==='permission_required'?5000:1100);
+}
+async function refresh(){
+ if(!id||requesting||finished||document.hidden)return;
+ requesting=true;el('retry').hidden=true;
+ try{
+  const args={jobId:id,waitSeconds:8,offset};
+  const raw=ready?await rpc('tools/call',{name:'wait_for_task',arguments:args}):await legacyRead(args);
+  const r=receipt(raw);
+  if(!r||r.jobId!==args.jobId)throw new Error();
+  if(r.jobId===id)render(r);else schedule(30);
+ }catch{if(!finished){el('hint').textContent='暂时无法读取，卡片会自动重试。';el('retry').hidden=false;schedule(12000)}}
+ finally{requesting=false}
+}
+async function legacyRead(args){
+ let timeout;
+ try{return await Promise.race([window.openai.callTool('wait_for_task',args),
+   new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('timeout')),30000)})])}
+ finally{clearTimeout(timeout)}
+}
+function hostResult(raw){
+ const r=receipt(raw);
+ if(!r)return;
+ if(restored){
+   if(id!==r.jobId){id=undefined;offset=0;finished=false;el('answer').textContent=''}
+   restored=false;
+ }
+ if(!id||id===r.jobId&&r.terminal)render(r);
+ else if(id===r.jobId&&!requesting)schedule(50);
+}
+function globals(g){
+ hostResult(g?.toolOutput);hostResult(g?.toolResponseMetadata);
+ const saved=g?.widgetState?.jobId;
+ if(!id&&typeof saved==='string'&&/^[a-f0-9-]{36}$/i.test(saved)){
+   id=saved;restored=true;schedule(50);
+ }
+}
+el('retry').onclick=refresh;
+el('share').onclick=async()=>{
+ const text='请读取并总结我在此聊天中的 Windows 任务 '+id+' 的完整结果，不要重发任务。';
+ try{
+   if(ready){const r=await rpc('ui/message',{role:'user',content:[{type:'text',text}]});if(r?.isError)throw new Error()}
+   else await window.openai.sendFollowUpMessage({prompt:text});
+ }catch{el('hint').textContent='此客户端未能发起跟进。可在原聊天中要求总结任务 '+id+'。'}
+};
+addEventListener('message',e=>{
+ if(e.source!==parent||e.data?.jsonrpc!=='2.0')return;
+ const m=e.data;
+ if(actions.has(m.id)){actions.get(m.id)(m);actions.delete(m.id);return}
+ if(m.method==='ui/notifications/tool-result')hostResult(m.params);
+});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(50)});
+addEventListener('pageshow',()=>schedule(50));
+addEventListener('openai:set_globals',e=>globals(e.detail?.globals));
+globals(window.openai);
+if(typeof ResizeObserver==='function'&&document.body)new ResizeObserver(resize).observe(document.body);
+rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'windows-result',version:'1.0.0'},appCapabilities:{}}).then(()=>{
+ ready=true;send({method:'ui/notifications/initialized',params:{}});lastHeight=0;resize();
+}).catch(()=>{if(!id)el('hint').textContent='可从原聊天继续读取任务。'});
+</script></html>
